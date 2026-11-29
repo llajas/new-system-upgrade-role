@@ -1,0 +1,89 @@
+---
+- name: Require a release tag, Woodpecker build number, and package-read token
+  ansible.builtin.assert:
+    that:
+      - lcd_package_version is defined
+      - lcd_package_version is match('^v[0-9]+[.][0-9]+[.][0-9]+$')
+      - lcd_build_number is defined
+      - lcd_build_number is match('^[1-9][0-9]*$')
+      - lookup('env', 'GITEA_PACKAGE_TOKEN') | length > 0
+    fail_msg: Set lcd_package_version to a vX.Y.Z release tag, lcd_build_number to CI_PIPELINE_NUMBER, and provide GITEA_PACKAGE_TOKEN.
+
+- name: Create a temporary package download path on the controller
+  ansible.builtin.tempfile:
+    state: file
+    prefix: cloudkey-lcd-package-
+  delegate_to: localhost
+  become: false
+  register: lcd_package_artifact
+
+- name: Download, stage, and submit the immutable Gitea package
+  block:
+    - name: Download the selected build package on the controller
+      ansible.builtin.get_url:
+        url: "https://git.lajas.tech/api/packages/llajas/generic/cloudkey-lcd/{{ lcd_package_version }}/cloudkey-lcd"
+        url_username: llajas
+        url_password: "{{ lookup('env', 'GITEA_PACKAGE_TOKEN') }}"
+        force_basic_auth: true
+        force: true
+        dest: "{{ lcd_package_artifact.path }}"
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Inspect the downloaded package on the controller
+      ansible.builtin.stat:
+        path: "{{ lcd_package_artifact.path }}"
+        get_checksum: true
+        checksum_algorithm: sha256
+      delegate_to: localhost
+      become: false
+      register: lcd_artifact_info
+
+    - name: Require a non-empty ARM64 build package within helper limit
+      ansible.builtin.assert:
+        that:
+          - lcd_artifact_info.stat.exists
+          - lcd_artifact_info.stat.isreg
+          - lcd_artifact_info.stat.size | int > 0
+          - lcd_artifact_info.stat.size | int <= 67108864
+        fail_msg: Package must contain a regular non-empty build no larger than 64 MiB.
+
+    - name: Create a private remote staging directory
+      ansible.builtin.tempfile:
+        state: directory
+        path: /var/lib/cloudkey-lcd-deploy/incoming
+        prefix: lcd-deploy-
+      register: lcd_stage
+
+    - name: Copy the selected package to the target
+      ansible.builtin.copy:
+        src: "{{ lcd_package_artifact.path }}"
+        dest: "{{ lcd_stage.path }}/cloudkey-lcd"
+        mode: '0600'
+
+    - name: Write the helper protocol header
+      ansible.builtin.copy:
+        content: "cloudkey-lcd-v1 {{ lcd_package_version }} {{ lcd_artifact_info.stat.size }} {{ lcd_artifact_info.stat.checksum }}\n"
+        dest: "{{ lcd_stage.path }}/header"
+        mode: '0600'
+
+    - name: Install and restart through the no-argument root helper
+      ansible.builtin.shell:
+        cmd: "cat -- {{ (lcd_stage.path ~ '/header') | quote }} {{ (lcd_stage.path ~ '/cloudkey-lcd') | quote }} | sudo -n -- /usr/local/sbin/cloudkey-lcd-deploy"
+        executable: /bin/bash
+      changed_when: true
+  always:
+    - name: Remove staged artifact and header from the target
+      ansible.builtin.file:
+        path: "{{ lcd_stage.path }}"
+        state: absent
+      when: lcd_stage is defined and lcd_stage.path is defined
+
+    - name: Remove downloaded package from the controller
+      ansible.builtin.file:
+        path: "{{ lcd_package_artifact.path }}"
+        state: absent
+      delegate_to: localhost
+      become: false

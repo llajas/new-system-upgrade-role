@@ -1,0 +1,11 @@
+---
+- name: Deploy a previously built Cloud Key LCD artifact
+  hosts: cloudkey
+  remote_user: cloudkey-deploy
+  gather_facts: false
+  become: false
+  vars:
+    ansible_host: 10.137.0.151
+    ansible_become: false
+  roles:
+    - cloudkey_lcd_deploy
