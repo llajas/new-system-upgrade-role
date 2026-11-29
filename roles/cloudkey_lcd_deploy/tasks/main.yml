@@ -1,15 +1,15 @@
 ---
-- name: Require a release tag, Woodpecker build number, and package-read token
+- name: Require a release tag, Woodpecker build number, and release-read token
   ansible.builtin.assert:
     that:
-      - lcd_package_version is defined
-      - lcd_package_version is match('^v[0-9]+[.][0-9]+[.][0-9]+$')
+      - lcd_release_tag is defined
+      - lcd_release_tag is match('^v[0-9]+[.][0-9]+[.][0-9]+$')
       - lcd_build_number is defined
       - lcd_build_number is match('^[1-9][0-9]*$')
-      - lookup('env', 'GITEA_PACKAGE_TOKEN') | length > 0
-    fail_msg: Set lcd_package_version to a vX.Y.Z release tag, lcd_build_number to CI_PIPELINE_NUMBER, and provide GITEA_PACKAGE_TOKEN.
+      - lookup('env', 'GITEA_RELEASE_TOKEN') | length > 0
+    fail_msg: Set lcd_release_tag to a vX.Y.Z tag, lcd_build_number to CI_PIPELINE_NUMBER, and provide GITEA_RELEASE_TOKEN.
 
-- name: Create a temporary package download path on the controller
+- name: Create a temporary release download path on the controller
   ansible.builtin.tempfile:
     state: file
     prefix: cloudkey-lcd-package-
@@ -17,13 +17,13 @@
   become: false
   register: lcd_package_artifact
 
-- name: Download, stage, and submit the immutable Gitea package
+- name: Download, stage, and submit the tagged Gitea release asset
   block:
-    - name: Download the selected build package on the controller
+    - name: Download the selected release asset on the controller
       ansible.builtin.get_url:
-        url: "https://git.lajas.tech/api/packages/llajas/generic/cloudkey-lcd/{{ lcd_package_version }}/cloudkey-lcd"
+        url: "https://git.lajas.tech/llajas/cloudkey-lcd/releases/download/{{ lcd_release_tag }}/cloudkey-lcd"
         url_username: llajas
-        url_password: "{{ lookup('env', 'GITEA_PACKAGE_TOKEN') }}"
+        url_password: "{{ lookup('env', 'GITEA_RELEASE_TOKEN') }}"
         force_basic_auth: true
         force: true
         dest: "{{ lcd_package_artifact.path }}"
@@ -65,7 +65,7 @@
 
     - name: Write the helper protocol header
       ansible.builtin.copy:
-        content: "cloudkey-lcd-v1 {{ lcd_package_version }} {{ lcd_artifact_info.stat.size }} {{ lcd_artifact_info.stat.checksum }}\n"
+        content: "cloudkey-lcd-v1 {{ lcd_build_number }} {{ lcd_artifact_info.stat.size }} {{ lcd_artifact_info.stat.checksum }}\n"
         dest: "{{ lcd_stage.path }}/header"
         mode: '0600'
 
