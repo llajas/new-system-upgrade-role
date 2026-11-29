@@ -28,8 +28,8 @@ The provisioning play refuses to proceed while the legacy `cloudkey` or `ck-ui` 
 
 ## Deployment invocation
 
-The isolated playbook applies only `cloudkey_lcd_deploy`; it never calls `site.yml`. Woodpecker publishes the binary to Gitea's Generic Package Registry under package `llajas/cloudkey-lcd`, with the release tag as package version. Ansible downloads that exact version on its controller using `GITEA_PACKAGE_TOKEN`, then stages it on the Cloud Key under local `/var/lib`. `lcd_build_number` is Woodpecker's monotonically increasing pipeline number. The deploy play explicitly disables inventory `ansible_become`; root is reached only through the fixed helper.
+The isolated playbook applies only `cloudkey_lcd_deploy`; it never calls `site.yml`. Woodpecker publishes the ARM64 binary as a Gitea Release asset named `cloudkey-lcd`. Ansible downloads it by `lcd_release_tag` on the controller using `GITEA_RELEASE_TOKEN`, then stages it on the Cloud Key under local `/var/lib`. `lcd_build_number` is Woodpecker's monotonically increasing pipeline number. The deploy play explicitly disables inventory `ansible_become`; root is reached only through the fixed helper.
 
-Gitea package versions are immutable: a repeated upload returns `409 Conflict`. The pipeline treats a retry as idempotent only when downloading that existing version produces the exact same binary. Link the owner-level `cloudkey-lcd` package to the repository once in Gitea so it appears on the repo Packages page.
+Release assets are attached to the repository and version tag. The release plugin refuses to overwrite an existing asset; use a new version tag for corrections.
 
 The helper verifies systemd liveness only. The LCD has no application health endpoint, so visual and telemetry behavior still requires device QA after the first deployment.
