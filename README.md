@@ -107,7 +107,7 @@ The play order in `site.yml` is as follows:
 
 ## Cloud Key LCD deployment
 
-Install the Ansible collections with `ansible-galaxy collection install -r collections/requirements.yml`. Use `provision-cloudkey-lcd.yml` once from a trusted administrator session to install the dedicated deploy account, helper, unit, and narrowly scoped sudo rule. Woodpecker should invoke only `deploy-cloudkey-lcd.yml`, passing the Gitea package version and its pipeline number. That playbook applies only `cloudkey_lcd_deploy` with privilege escalation disabled; it pulls the package on the controller and deploys it. Do not invoke `site.yml` for an application release because it also runs bootstrap, SSH, storage, and host configuration roles.
+Install the Ansible collections with `ansible-galaxy collection install -r collections/requirements.yml`. Use `provision-cloudkey-lcd.yml` once from a trusted administrator session to install the dedicated deploy account, helper, unit, and narrowly scoped sudo rule. Woodpecker should invoke only `deploy-cloudkey-lcd.yml`, passing a Gitea release tag and its pipeline number. That playbook applies only `cloudkey_lcd_deploy` with privilege escalation disabled; it downloads the release asset on the controller and deploys it. Do not invoke `site.yml` for an application release because it also runs bootstrap, SSH, storage, and host configuration roles.
 
 See [`deploy/cloudkey-lcd-deploy/README.md`](deploy/cloudkey-lcd-deploy/README.md) for the helper protocol, provisioning inputs, and artifact handoff details. Deployment secrets and private keys must stay out of this repository.
 
