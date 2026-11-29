@@ -1,0 +1,13 @@
+---
+- name: Provision the constrained Cloud Key LCD deploy path
+  hosts: cloudkey
+  remote_user: root
+  gather_facts: false
+  become: true
+  vars:
+    ansible_host: 10.137.0.151
+  tasks:
+    - name: Apply only the LCD deployment provisioning tasks
+      ansible.builtin.import_role:
+        name: cloudkey_lcd_deploy
+        tasks_from: provision

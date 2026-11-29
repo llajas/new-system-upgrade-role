@@ -1,0 +1,140 @@
+---
+- name: Require one-time provisioning inputs
+  ansible.builtin.assert:
+    that:
+      - lcd_deploy_public_key is defined
+      - lcd_helper_artifact is defined
+      - lcd_service_file is defined
+    fail_msg: Provide lcd_deploy_public_key, lcd_helper_artifact, and lcd_service_file for trusted admin provisioning.
+
+- name: Inspect the helper binary on the controller
+  ansible.builtin.stat:
+    path: "{{ lcd_helper_artifact }}"
+  delegate_to: localhost
+  become: false
+  register: lcd_helper_info
+
+- name: Inspect the systemd unit on the controller
+  ansible.builtin.stat:
+    path: "{{ lcd_service_file }}"
+  delegate_to: localhost
+  become: false
+  register: lcd_service_info
+
+- name: Require both provisioning artifacts
+  ansible.builtin.assert:
+    that:
+      - lcd_helper_info.stat.exists
+      - lcd_helper_info.stat.isreg
+      - lcd_service_info.stat.exists
+      - lcd_service_info.stat.isreg
+
+- name: Create the dedicated non-root deployment account
+  ansible.builtin.user:
+    name: cloudkey-deploy
+    home: /var/lib/cloudkey-deploy
+    shell: /bin/sh
+    system: true
+    create_home: true
+    password_lock: true
+
+- name: Create protected SSH and artifact staging directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: cloudkey-deploy
+    group: cloudkey-deploy
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /var/lib/cloudkey-deploy/.ssh, mode: '0700' }
+
+- name: Install the restricted deployment public key
+  ansible.posix.authorized_key:
+    user: cloudkey-deploy
+    key: "{{ lcd_deploy_public_key }}"
+    key_options: restrict
+    state: present
+
+- name: Check that legacy framebuffer services are inactive
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/systemctl
+      - is-active
+      - --quiet
+      - "{{ item }}"
+  loop:
+    - cloudkey
+    - ck-ui
+  register: lcd_legacy_services
+  changed_when: false
+  failed_when: false
+
+- name: Refuse setup while another LCD process owns the framebuffer
+  ansible.builtin.assert:
+    that:
+      - lcd_legacy_services.results | selectattr('rc', 'equalto', 0) | list | length == 0
+    fail_msg: Stop and disable obsolete cloudkey or ck-ui services after confirming they are no longer needed.
+
+- name: Install the root-owned deployment helper
+  ansible.builtin.copy:
+    src: "{{ lcd_helper_artifact }}"
+    dest: /usr/local/sbin/cloudkey-lcd-deploy
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Create root-owned deployment state directory
+  ansible.builtin.file:
+    path: /var/lib/cloudkey-lcd-deploy
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Create a local-filesystem staging directory outside shared /home
+  ansible.builtin.file:
+    path: /var/lib/cloudkey-lcd-deploy/incoming
+    state: directory
+    owner: cloudkey-deploy
+    group: cloudkey-deploy
+    mode: '0700'
+
+- name: Install the LCD systemd unit without starting it
+  ansible.builtin.copy:
+    src: "{{ lcd_service_file }}"
+    dest: /etc/systemd/system/cloudkey-lcd.service
+    owner: root
+    group: root
+    mode: '0644'
+    validate: /usr/bin/systemd-analyze verify %s
+
+- name: Create the environment file only when absent
+  ansible.builtin.copy:
+    content: ''
+    dest: /etc/cloudkey.env
+    owner: root
+    group: root
+    mode: '0600'
+    force: false
+
+- name: Restrict environment file permissions without changing its contents
+  ansible.builtin.file:
+    path: /etc/cloudkey.env
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Validate the single-command sudo rule
+  ansible.builtin.copy:
+    content: "cloudkey-deploy ALL=(root) NOPASSWD: /usr/local/sbin/cloudkey-lcd-deploy \"\"\n"
+    dest: /etc/sudoers.d/cloudkey-lcd-deploy
+    owner: root
+    group: root
+    mode: '0440'
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Enable the LCD service without starting a second framebuffer owner
+  ansible.builtin.systemd:
+    name: cloudkey-lcd
+    enabled: true
+    daemon_reload: true
