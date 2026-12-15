@@ -124,7 +124,7 @@
       retries: 30
       delay: 10
 
-    # 🔁 Refresh VERSION_ID so later phases see 10
+    # 🔁 Refresh VERSION_ID so later phases see 10 instead of 9
     - name: Refresh current_release after Buster reboot
       raw: ". /etc/os-release && echo $VERSION_ID"
       register: current_release_raw
@@ -233,6 +233,11 @@
         test_command: uptime
       ignore_unreachable: true
 
+    - name: Remove legacy Stretch archive security overrides before Bookworm
+      file:
+        path: /etc/apt/apt.conf.d/99stretch-archive
+        state: absent
+
     - name: Configure APT for Bookworm upgrade
       copy:
         dest: /etc/apt/sources.list
@@ -274,21 +279,9 @@
 # Phase 5: Bookworm (12) → Trixie (13)
 # ─────────────────────────────────────────────────────────────
 - block:
-    - name: Configure APT for Trixie (deb822)
-      copy:
-        dest: /etc/apt/sources.list.d/debian.sources
-        content: |
-          Types: deb
-          URIs: https://deb.debian.org/debian
-          Suites: trixie trixie-updates
-          Components: main contrib non-free non-free-firmware
-          Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
-
-          Types: deb
-          URIs: https://security.debian.org/debian-security
-          Suites: trixie-security
-          Components: main contrib non-free non-free-firmware
-          Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+    - name: Prepare secure Trixie APT sources
+      include_role:
+        name: apt_maintenance
 
     - name: Full upgrade Bookworm → Trixie
       apt:

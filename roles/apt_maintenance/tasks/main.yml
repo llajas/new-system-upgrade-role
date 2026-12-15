@@ -1,0 +1,42 @@
+---
+- name: Remove the Stretch archive security overrides
+  ansible.builtin.file:
+    path: "{{ apt_maintenance_root | default('/etc/apt') }}/apt.conf.d/99stretch-archive"
+    state: absent
+
+- name: Check whether the legacy sources file exists
+  ansible.builtin.stat:
+    path: "{{ apt_maintenance_root | default('/etc/apt') }}/sources.list"
+  register: apt_maintenance_sources
+
+- name: Remove bootstrap-managed Bookworm entries
+  ansible.builtin.replace:
+    path: "{{ apt_maintenance_root | default('/etc/apt') }}/sources.list"
+    regexp: '^deb[ \t]+http://(?:deb\.debian\.org/debian|security\.debian\.org/debian-security)[ \t]+bookworm(?:-security|-updates)?[ \t]+main[ \t]+contrib[ \t]+non-free[ \t]+non-free-firmware[ \t]*\n?'
+    replace: ''
+  when: apt_maintenance_sources.stat.exists
+
+- name: Enable daily package index refresh
+  ansible.builtin.lineinfile:
+    path: "{{ apt_maintenance_root | default('/etc/apt') }}/apt.conf.d/20auto-upgrades"
+    regexp: '^APT::Periodic::Update-Package-Lists\s+'
+    line: 'APT::Periodic::Update-Package-Lists "1";'
+    create: true
+    mode: '0644'
+
+- name: Configure Debian Trixie repositories
+  ansible.builtin.copy:
+    dest: "{{ apt_maintenance_root | default('/etc/apt') }}/sources.list.d/debian.sources"
+    mode: '0644'
+    content: |
+      Types: deb
+      URIs: https://deb.debian.org/debian
+      Suites: trixie trixie-updates
+      Components: main contrib non-free non-free-firmware
+      Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+      Types: deb
+      URIs: https://security.debian.org/debian-security
+      Suites: trixie-security
+      Components: main contrib non-free non-free-firmware
+      Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
