@@ -124,7 +124,7 @@
       retries: 30
       delay: 10
 
-    # 🔁 Refresh VERSION_ID so later phases see 10 instead of 9
+    # 🔁 Refresh VERSION_ID so later phases see 10
     - name: Refresh current_release after Buster reboot
       raw: ". /etc/os-release && echo $VERSION_ID"
       register: current_release_raw
