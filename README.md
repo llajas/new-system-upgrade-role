@@ -86,6 +86,39 @@ The play order in `site.yml` is as follows:
 5. **upgrade** – Perform sequential distro upgrades (debian/stretch, buster, bullseye, bookworm) with reboots
 6. **chezmoi** – Initialize chezmoi for the target user using GitHub repository configuration
 
+## Existing Debian 13: targeted APT maintenance
+
+Do not re-run `site.yml` merely to repair APT: it also runs storage provisioning,
+which can format a disk. For an existing key-accessible Debian 13 host, review the
+inventory and run only:
+
+```sh
+ansible-playbook -i inventory apt-maintenance.yml --limit mt-silver --user red --check --diff
+ansible-playbook -i inventory apt-maintenance.yml --limit mt-silver --user red
+```
+
+The dedicated play refuses non-Debian-13 hosts. It removes only the bootstrap's
+`99stretch-archive` override and the exact bootstrap-generated Bookworm lines
+in `/etc/apt/sources.list`, preserving other lines. It owns and replaces
+`/etc/apt/sources.list.d/debian.sources` with the signed Trixie, Trixie updates,
+and security repositories. Review local customizations to that file first.
+It enables daily APT package-index refresh; it does not install packages. This role also runs on
+Debian 13 during normal `site.yml` execution and before the Trixie upgrade.
+
+After applying, separately inspect *all* APT sources and effective configuration,
+including other `.list`, `.sources`, and `apt.conf.d` files: the role does not
+remove other insecure overrides or old repositories. Check `apt-config dump` for
+`AllowUnauthenticated`, `AllowInsecureRepositories`, `AllowDowngradeToInsecureRepositories`,
+and `Check-Valid-Until`; verify no other configuration disables authentication or
+expiry checks. Review enabled repositories and their `Signed-By` keyrings, then
+run `apt-get update --error-on=any` without insecure options and investigate any
+signature, expiry, or repository errors. A successful update alone does not prove
+all effective settings are secure. Schedule the targeted play in the existing
+configuration-management cadence (for example weekly) and after bootstrap; this
+repository does not install a scheduler. Manage and monitor security updates
+separately; running this maintenance play does not patch packages or enable
+automatic package installation. Daily index refresh is enabled separately.
+
 ## Logging & Idempotence
 
 - All tasks have been written to be *idempotent*.

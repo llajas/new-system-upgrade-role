@@ -39,6 +39,8 @@
     ansible_python_interpreter: /usr/bin/python3
 
   roles:
+    - role: apt_maintenance
+      when: ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] == '13'
     - system      # Hostname and interface settings
     - storage     # SSD → /home
     - users       # create {{ target_user }} and install their keys
